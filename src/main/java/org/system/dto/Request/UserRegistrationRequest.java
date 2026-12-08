@@ -6,7 +6,6 @@ import lombok.Data;
 public class UserRegistrationRequest {
 
     private String account;
-    private String password;
     private String username;
 
 }

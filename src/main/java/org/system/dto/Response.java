@@ -1,49 +1,29 @@
 package org.system.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import lombok.AllArgsConstructor;
 import lombok.Data;
-import org.system.service.Response.ResponseEnum;
+import lombok.NoArgsConstructor;
 
 @Data
+@NoArgsConstructor
+@AllArgsConstructor
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class Response<T> {
-    private String rc;
-    private String rm;
+    private boolean success;
+    private String message;
     private T data;
 
-    public Response() {
+    public static <T> Response<T> ok(String message, T data) {
+        return new Response<>(true, message, data);
     }
 
-    public Response(String rc, String rm) {
-        this.rc = rc;
-        this.rm = rm;
-        this.data = null;
+    public static <T> Response<T> ok(String message) {
+        return new Response<>(true, message, null);
     }
 
-    public Response(String rc, String rm, T data) {
-        this.rc = rc;
-        this.rm = rm;
-        this.data = data;
-    }
-
-    public Response(ResponseEnum re) {
-        this.rc = re.getRc();
-        this.rm = re.getRm();
-        this.data = null;
-    }
-
-    public Response(ResponseEnum re, T data) {
-        this.rc = re.getRc();
-        this.rm = re.getRm();
-        this.data = data;
-    }
-
-    public static <T> Response<T> of(ResponseEnum re) {
-        return new Response<>(re, null);
-    }
-
-    public static <T> Response<T> of(ResponseEnum re, T data) {
-        return new Response<>(re, data);
+    public static <T> Response<T> error(String message) {
+        return new Response<>(false, message, null);
     }
 }
 

@@ -13,18 +13,11 @@ public class User {
     @Column(name = "id", length = 100)
     private String id;
 
-    @Column(name = "account")
+    @Column(name = "account", unique = true)
     private String account;
 
     @Column(name = "username")
     private String username;
-
-    @Column(name = "password")
-    private String password;
-
-    public String getNickname() {
-        return this.username;
-    }
 }
 
 

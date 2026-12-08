@@ -8,4 +8,5 @@ public class MerchandiseUpdateInfoRequest {
     private Float price;
     private Integer stock;
     private String description;
+    private String category;
 }

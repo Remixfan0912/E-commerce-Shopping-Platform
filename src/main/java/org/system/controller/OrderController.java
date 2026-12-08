@@ -26,15 +26,15 @@ public class OrderController {
 
     @PostMapping("")
     public Response<List<OrderResponse>> createOrder(
-            @RequestBody OrderRequest orderRequest,
-            @RequestHeader("Authorization") String authHeader) {
-        User user = userService.getCurrentUser(authHeader);
+            @RequestParam String userId,
+            @RequestBody OrderRequest orderRequest) {
+        User user = userService.getUserOrThrow(userId);
         return orderService.createOrder(orderRequest, user);
     }
 
     @GetMapping("")
-    public Response<List<OrderResponse>> getUserOrder(@RequestHeader("Authorization") String authHeader) {
-        User user = userService.getCurrentUser(authHeader);
+    public Response<List<OrderResponse>> getUserOrder(@RequestParam String userId) {
+        User user = userService.getUserOrThrow(userId);
         return orderService.getUserOrder(user);
     }
 

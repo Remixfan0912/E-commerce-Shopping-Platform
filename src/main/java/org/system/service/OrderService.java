@@ -9,16 +9,12 @@ import org.system.dao.OrderDao;
 import org.system.dto.Request.OrderRequest;
 import org.system.dto.Response;
 import org.system.dto.ResponseDTO.OrderResponse;
-import org.system.exception.BusinessLogicException;
-import org.system.exception.ResourcesException;
-import org.system.exception.enums.BusinessLogicErrorCode;
-import org.system.exception.enums.ResourceErrorCode;
+import org.system.exception.ApiException;
 import org.system.model.Cart;
 import org.system.model.CartItem;
 import org.system.model.Merchandise;
 import org.system.model.Order;
 import org.system.model.User;
-import org.system.service.Response.OrderResponseEnum;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -39,33 +35,23 @@ public class OrderService {
 
     @Transactional(rollbackFor = Exception.class)
     public Response<List<OrderResponse>> createOrder(OrderRequest orderRequest, User user) {
-
         Cart cart = cartDao.findCartByUser(user)
-                .orElseThrow(() -> ResourcesException.of(ResourceErrorCode.CART_NOT_FOUND));
+                .orElseThrow(() -> ApiException.notFound("找不到購物車"));
 
         List<CartItem> cartItemList = new ArrayList<>();
-
         for (String cartItemId : orderRequest.getCartItemList()) {
             CartItem cartItem = cart.getCartItemList().stream()
                     .filter(item -> item.getId().equals(cartItemId))
                     .findFirst()
-                    .orElseThrow(() -> ResourcesException.of(ResourceErrorCode.CART_ITEM_NOT_FOUND));
-            Merchandise merchandise = cartItem.getMerchandise();
-            if (cartItem.getQuantity() > merchandise.getStock())
-                throw BusinessLogicException.of(BusinessLogicErrorCode.CREATE_ORDER_OUT_OF_STOCK);
+                    .orElseThrow(() -> ApiException.notFound("找不到購物車項目"));
+            if (cartItem.getQuantity() > cartItem.getMerchandise().getStock()) {
+                throw ApiException.badRequest("商品庫存不足: " + cartItem.getMerchandise().getName());
+            }
             cartItemList.add(cartItem);
         }
 
-        return createOrderWorkFlow(user, cart, cartItemList);
-    }
-
-    private Response<List<OrderResponse>> createOrderWorkFlow(User user, Cart cart, List<CartItem> cartItemList) {
-
         List<OrderResponse> orderList = new ArrayList<>();
-        List<CartItem> removeItemList = new ArrayList<>();
-
         for (CartItem cartItem : cartItemList) {
-
             Merchandise merchandise = cartItem.getMerchandise();
 
             Order order = new Order();
@@ -77,39 +63,37 @@ public class OrderService {
 
             merchandise.setStock(merchandise.getStock() - cartItem.getQuantity());
             merchandiseDao.save(merchandise);
-
-            removeItemList.add(cartItem);
         }
 
-        cart.getCartItemList().removeAll(removeItemList);
+        cart.getCartItemList().removeAll(cartItemList);
         cartDao.save(cart);
-        return new Response<>(OrderResponseEnum.SUCCESSFULLY_CREATE_ORDER, orderList);
+        return Response.ok("成功建立訂單", orderList);
     }
 
     public Response<List<OrderResponse>> getUserOrder(User user) {
-        List<Order> orderList = orderDao.findAllByUser(user);
-        List<OrderResponse> orderResponseList = new ArrayList<>();
-        for (Order o : orderList) orderResponseList.add(new OrderResponse(o));
-        return new Response<>(OrderResponseEnum.SUCCESSFULLY_GET_USER_ORDER, orderResponseList);
+        List<OrderResponse> orderResponseList = orderDao.findAllByUser(user).stream()
+                .map(OrderResponse::new)
+                .toList();
+        return Response.ok("成功取得訂單列表", orderResponseList);
     }
 
     @Transactional(rollbackFor = Exception.class)
     public Response<OrderResponse> deleteOrder(String orderId) {
-        Order order = orderDao.findById(orderId).orElseThrow(() -> ResourcesException.of(ResourceErrorCode.ORDER_NOT_FOUND));
+        Order order = orderDao.findById(orderId)
+                .orElseThrow(() -> ApiException.notFound("找不到訂單"));
 
-        if (order.getStatus() == Order.STATUS.CANCELED) return new Response<>(OrderResponseEnum.ORDER_ALREADY_CANCELED, new OrderResponse(order));
-        if (order.getStatus() == Order.STATUS.UNPAID) merchandiseDao.save(restock(order));
+        if (order.getStatus() == Order.STATUS.CANCELED) {
+            return Response.ok("訂單已取消", new OrderResponse(order));
+        }
+
+        if (order.getStatus() == Order.STATUS.UNPAID) {
+            Merchandise merchandise = order.getMerchandise();
+            merchandise.setStock(merchandise.getStock() + order.getQuantity());
+            merchandiseDao.save(merchandise);
+        }
 
         order.setStatus(Order.STATUS.CANCELED);
         Order saved = orderDao.save(order);
-
-        return new Response<>(OrderResponseEnum.SUCCESSFULLY_CANCELED_USER_ORDER, new OrderResponse(saved));
+        return Response.ok("成功取消訂單", new OrderResponse(saved));
     }
-
-    private Merchandise restock(Order order) {
-        Merchandise merchandise = order.getMerchandise();
-        merchandise.setStock(merchandise.getStock() + order.getQuantity());
-        return merchandise;
-    }
-
 }

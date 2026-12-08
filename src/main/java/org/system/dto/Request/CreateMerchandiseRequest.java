@@ -9,7 +9,7 @@ public class CreateMerchandiseRequest {
     private float price;
     private int stock;
     private String description;
-    private String category_id;
+    private String category;
 
 }
 

@@ -15,10 +15,6 @@ public class Merchandise {
     @Column(name = "name")
     private String name;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "owner")
-    private User owner;
-
     @Column(name = "price")
     private float price;
 
@@ -29,8 +25,7 @@ public class Merchandise {
     @Column(columnDefinition = "TEXT")
     private String description;
 
-    @ManyToOne
-    @JoinColumn(name = "category_id")
-    private Category category;
+    @Column(name = "category")
+    private String category;
 
 }

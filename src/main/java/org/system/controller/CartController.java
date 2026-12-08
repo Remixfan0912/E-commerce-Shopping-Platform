@@ -24,30 +24,30 @@ public class CartController {
     }
 
     @GetMapping("")
-    public Response<CartResponse> getUserCart(@RequestHeader("Authorization") String authHeader) {
-        User user = userService.getCurrentUser(authHeader);
+    public Response<CartResponse> getUserCart(@RequestParam String userId) {
+        User user = userService.getUserOrThrow(userId);
         return cartService.findCartByUser(user);
     }
 
     @PostMapping("/items")
     public Response<CartResponse> addToCart(
-            @RequestBody AddToCartRequest addToCartRequest,
-            @RequestHeader("Authorization") String authHeader) {
-        User user = userService.getCurrentUser(authHeader);
+            @RequestParam String userId,
+            @RequestBody AddToCartRequest addToCartRequest) {
+        User user = userService.getUserOrThrow(userId);
         return cartService.addToCart(addToCartRequest, user);
     }
 
     @PutMapping("/items")
     public Response<CartResponse> changeCartItemQuantity(
-            @RequestHeader("Authorization") String authHeader,
+            @RequestParam String userId,
             @RequestBody ChangeCartItemQuantityRequest changeCartItemQuantityRequest) {
-        User user = userService.getCurrentUser(authHeader);
+        User user = userService.getUserOrThrow(userId);
         return cartService.changeCartItemQuantity(user, changeCartItemQuantityRequest);
     }
 
     @DeleteMapping("/items")
-    public Response<CartResponse> clearCart(@RequestHeader("Authorization") String authHeader) {
-        User user = userService.getCurrentUser(authHeader);
+    public Response<CartResponse> clearCart(@RequestParam String userId) {
+        User user = userService.getUserOrThrow(userId);
         return cartService.clearCart(user);
     }
 

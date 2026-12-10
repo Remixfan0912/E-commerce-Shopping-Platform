@@ -8,6 +8,8 @@ import org.system.dao.MerchandiseDao;
 import org.system.dao.OrderDao;
 import org.system.dto.Request.OrderRequest;
 import org.system.dto.Response;
+import org.system.dto.ResponseDTO.CostBreakdown;
+import org.system.dto.ResponseDTO.OrderCheckoutResponse;
 import org.system.dto.ResponseDTO.OrderResponse;
 import org.system.exception.ApiException;
 import org.system.model.Cart;
@@ -15,9 +17,15 @@ import org.system.model.CartItem;
 import org.system.model.Merchandise;
 import org.system.model.Order;
 import org.system.model.User;
+import org.system.pricing.fee.DeliveryFeePolicy;
+import org.system.pricing.discount.DiscountStrategy;
+import org.system.pricing.calculator.PriceCalculator;
+import org.system.pricing.PricingStrategyResolver;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class OrderService {
@@ -25,30 +33,47 @@ public class OrderService {
     private final OrderDao orderDao;
     private final MerchandiseDao merchandiseDao;
     private final CartDao cartDao;
+    private final PriceCalculator priceCalculator;
+    private final PricingStrategyResolver pricingStrategyResolver;
 
     @Autowired
-    public OrderService(OrderDao orderDao, MerchandiseDao merchandiseDao, CartDao cartDao) {
+    public OrderService(
+            OrderDao orderDao,
+            MerchandiseDao merchandiseDao,
+            CartDao cartDao,
+            PriceCalculator priceCalculator,
+            PricingStrategyResolver pricingStrategyResolver) {
         this.orderDao = orderDao;
         this.merchandiseDao = merchandiseDao;
         this.cartDao = cartDao;
+        this.priceCalculator = priceCalculator;
+        this.pricingStrategyResolver = pricingStrategyResolver;
     }
 
-    @Transactional(rollbackFor = Exception.class)
-    public Response<List<OrderResponse>> createOrder(OrderRequest orderRequest, User user) {
+    /**
+     * 試算訂單費用（不扣庫存、不清除購物車）
+     */
+    @Transactional(readOnly = true)
+    public Response<CostBreakdown> calculateOrderCost(OrderRequest orderRequest, User user) {
         Cart cart = cartDao.findCartByUser(user)
                 .orElseThrow(() -> ApiException.notFound("找不到購物車"));
 
-        List<CartItem> cartItemList = new ArrayList<>();
-        for (String cartItemId : orderRequest.getCartItemList()) {
-            CartItem cartItem = cart.getCartItemList().stream()
-                    .filter(item -> item.getId().equals(cartItemId))
-                    .findFirst()
-                    .orElseThrow(() -> ApiException.notFound("找不到購物車項目"));
-            if (cartItem.getQuantity() > cartItem.getMerchandise().getStock()) {
-                throw ApiException.badRequest("商品庫存不足: " + cartItem.getMerchandise().getName());
-            }
-            cartItemList.add(cartItem);
-        }
+        List<CartItem> cartItemList = resolveAndValidateCartItems(cart, orderRequest);
+        CostBreakdown breakdown = calculateCost(cartItemList, orderRequest);
+
+        return Response.ok("成功試算訂單金額", breakdown);
+    }
+
+    /**
+     * 建立訂單並回傳訂單明細與費用試算結果（小計、折扣、運費、總金額）
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Response<OrderCheckoutResponse> createOrder(OrderRequest orderRequest, User user) {
+        Cart cart = cartDao.findCartByUser(user)
+                .orElseThrow(() -> ApiException.notFound("找不到購物車"));
+
+        List<CartItem> cartItemList = resolveAndValidateCartItems(cart, orderRequest);
+        CostBreakdown costBreakdown = calculateCost(cartItemList, orderRequest);
 
         List<OrderResponse> orderList = new ArrayList<>();
         for (CartItem cartItem : cartItemList) {
@@ -67,7 +92,16 @@ public class OrderService {
 
         cart.getCartItemList().removeAll(cartItemList);
         cartDao.save(cart);
-        return Response.ok("成功建立訂單", orderList);
+
+        OrderCheckoutResponse checkoutResponse = new OrderCheckoutResponse(orderList, costBreakdown);
+        return Response.ok("成功建立訂單", checkoutResponse);
+    }
+
+    public Response<Map<String, Map<String, String>>> getPricingOptions() {
+        Map<String, Map<String, String>> options = new LinkedHashMap<>();
+        options.put("discounts", pricingStrategyResolver.getAvailableDiscounts());
+        options.put("deliveryPolicies", pricingStrategyResolver.getAvailableDeliveryPolicies());
+        return Response.ok("成功取得折扣與運費方案", options);
     }
 
     public Response<List<OrderResponse>> getUserOrder(User user) {
@@ -95,5 +129,30 @@ public class OrderService {
         order.setStatus(Order.STATUS.CANCELED);
         Order saved = orderDao.save(order);
         return Response.ok("成功取消訂單", new OrderResponse(saved));
+    }
+
+    private List<CartItem> resolveAndValidateCartItems(Cart cart, OrderRequest orderRequest) {
+        if (orderRequest == null || orderRequest.getCartItemList() == null || orderRequest.getCartItemList().isEmpty()) {
+            throw ApiException.badRequest("請選擇至少一項購物車商品");
+        }
+
+        List<CartItem> cartItemList = new ArrayList<>();
+        for (String cartItemId : orderRequest.getCartItemList()) {
+            CartItem cartItem = cart.getCartItemList().stream()
+                    .filter(item -> item.getId().equals(cartItemId))
+                    .findFirst()
+                    .orElseThrow(() -> ApiException.notFound("找不到購物車項目: " + cartItemId));
+            if (cartItem.getQuantity() > cartItem.getMerchandise().getStock()) {
+                throw ApiException.badRequest("商品庫存不足: " + cartItem.getMerchandise().getName());
+            }
+            cartItemList.add(cartItem);
+        }
+        return cartItemList;
+    }
+
+    private CostBreakdown calculateCost(List<CartItem> cartItemList, OrderRequest orderRequest) {
+        DiscountStrategy discountStrategy = pricingStrategyResolver.resolveDiscount(orderRequest.getDiscountCode());
+        DeliveryFeePolicy deliveryFeePolicy = pricingStrategyResolver.resolveDeliveryFee(orderRequest.getDeliveryType());
+        return priceCalculator.calculate(cartItemList, discountStrategy, deliveryFeePolicy);
     }
 }
